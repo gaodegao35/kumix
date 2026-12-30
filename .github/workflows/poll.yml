@@ -1,4 +1,4 @@
-name: Poll HK tickets every minute
+name: Poll my1pick every minute
 
 on:
   schedule:
@@ -11,7 +11,7 @@ on:
 # GitHub often starts scheduled runs hours late, so each run keeps looping for ~6h;
 # a new run takes over from the previous one so hits don't double up.
 concurrency:
-  group: mao
+  group: poll
   cancel-in-progress: true
 
 jobs:
@@ -19,14 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Hit /api/mao every minute
+      - name: Hit /api/stock?src=pick every minute
         run: |
-          # Last maonft sales close 2026-12-06 00:00 HKT (#360 closes earlier, 12-02 15:00); stop polling 10 min later (= 2026-12-05 16:10 UTC)
-          event_end=$(date -u -d '2026-12-05 16:10:00' +%s)
+          # my1pick #542–544 sales close 2027-01-01 23:59 KST; stop polling 10 min later (= 2027-01-01 15:09 UTC)
+          event_end=$(date -u -d '2027-01-01 15:09:00' +%s)
           if [ "$(date -u +%s)" -ge "$event_end" ]; then echo "Sales closed, nothing to poll."; exit 0; fi
           end=$((SECONDS + 350*60))
           while [ $SECONDS -lt $end ] && [ "$(date -u +%s)" -lt "$event_end" ]; do
-            curl -s --max-time 30 "https://kumix.vercel.app/api/mao" | head -c 300 || true
+            curl -s --max-time 30 "https://kumix.vercel.app/api/stock?src=pick" | head -c 300 || true
             echo ""
             sleep 60
           done

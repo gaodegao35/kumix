@@ -1,9 +1,5 @@
 {
-  "redirects": [
-    {
-      "source": "/hk",
-      "destination": "/",
-      "permanent": false
-    }
+  "rewrites": [
+    { "source": "/hk", "destination": "/index.html" }
   ]
 }

@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>YUHZ 香港门票库存</title>
+  <title>YUHZ 库存追踪</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #111; min-height: 100vh; padding: 32px 24px; }
     a { color: inherit; text-decoration: none; }
-    .back { font-size: 13px; color: #888; display: inline-block; margin-bottom: 20px; }
-    .back:hover { color: #333; }
+    .nav { font-size: 13px; color: #888; display: inline-block; margin-bottom: 20px; }
+    .nav:hover { color: #333; }
     h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
     .subtitle { font-size: 13px; color: #888; margin-bottom: 20px; }
     .warning { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #92400e; margin-bottom: 20px; line-height: 1.5; }
@@ -46,12 +46,11 @@
   </style>
 </head>
 <body>
-  <h1>YUHZ 香港活动 · 门票库存</h1>
-  <p class="subtitle" id="subtitle">maonft #359 · #358 · #357 · #353 · #360 · #362 · #352 · 每分钟记录一次</p>
+  <a class="nav" id="nav"></a>
+  <h1 id="title"></h1>
+  <p class="subtitle" id="subtitle"></p>
 
-  <div class="warning">
-    商店只显示剩余库存，不显示初始库存。“追踪后售出”从首次记录的数字起计算；负数代表补货（例如未付款订单释放）。点击任一行可查看变动记录。
-  </div>
+  <div class="warning" id="warning"></div>
 
   <div class="status-bar">
     <div class="dot" id="dot"></div>
@@ -63,6 +62,31 @@
   <p class="subtitle" id="hint" style="margin-top:16px"></p>
 
   <script>
+    // One page, two shops: / is my1pick, /hk is the (finished) maonft Hong Kong events
+    const PAGES = {
+      pick: {
+        title: 'YUHZ 1st EP [B] · 1:1 活动库存',
+        subtitle: 'my1pick #544 · #543 · #542 · 每分钟记录一次',
+        warning: '每个成员选项初始库存为 999，“已售” = 999 − 当前库存。负数变动代表补货（例如未付款订单释放）。点击任一行可查看变动记录。',
+        soldHeader: '已售',
+        nav: ['/hk', '香港活动库存（已结束）→'],
+      },
+      mao: {
+        title: 'YUHZ 香港活动 · 门票库存',
+        subtitle: 'maonft #359 · #358 · #357 · #353 · #360 · #362 · #352 · 销售已于 2026-12-06 结束',
+        warning: '商店只显示剩余库存，不显示初始库存。“追踪后售出”从首次记录的数字起计算；负数代表补货（例如未付款订单释放）。销售结束后商店不再提供各票种库存。',
+        soldHeader: '追踪后售出',
+        nav: ['/', '← my1pick 1:1 活动库存'],
+      },
+    };
+    const SRC = location.pathname.replace(/\/+$/, '') === '/hk' ? 'mao' : 'pick';
+    const PAGE = PAGES[SRC];
+    document.getElementById('title').textContent = PAGE.title;
+    document.getElementById('subtitle').textContent = PAGE.subtitle;
+    document.getElementById('warning').textContent = PAGE.warning;
+    document.getElementById('nav').href = PAGE.nav[0];
+    document.getElementById('nav').textContent = PAGE.nav[1];
+
     const INTERVAL = 60 * 1000;
     const prevLeft = {};
     const openLogs = new Set();
@@ -83,47 +107,53 @@
     }
 
     function build(products) {
-      document.getElementById('products').innerHTML = products.map(p => `
+      document.getElementById('products').innerHTML = products.map(p => {
+        // Show / price columns only where the shop gives them per tier
+        const hasShow = p.tiers.some(t => t.show), hasPrice = p.tiers.some(t => t.price);
+        const cols = 3 + hasShow + hasPrice;
+        if (!p.tiers.length) return `<h2>${esc(p.name)}</h2><p class="product-meta">${esc(p.meta)} · 销售已结束，商店不再提供库存</p>`;
+        return `
         <h2>${esc(p.name)}</h2>
-        <p class="product-meta">#${p.nftId} · ${esc(p.venue)} · 每人限购 ${p.limit} 张</p>
+        <p class="product-meta">${esc(p.meta)}</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>票种</th><th>场次</th><th class="num">价格</th><th class="num">剩余</th><th class="num">追踪后售出</th></tr></thead>
+          <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}<th class="num">剩余</th><th class="num">${PAGE.soldHeader}</th></tr></thead>
           <tbody>${sortTiers(p.tiers).map(t => `
-            <tr class="tier" id="tier-${t.ticketId}" data-id="${t.ticketId}">
+            <tr class="tier" id="tier-${t.id}" data-id="${t.id}">
               <td class="name">${esc(t.name)}</td>
-              <td class="show">${esc((t.show || '').slice(5))}</td>
-              <td class="num">HK$${fmt(t.price)}</td>
-              <td class="num left" id="left-${t.ticketId}"></td>
-              <td class="num" id="sold-${t.ticketId}"></td>
+              ${hasShow ? `<td class="show">${esc((t.show || '').slice(5))}</td>` : ''}
+              ${hasPrice ? `<td class="num">${esc(t.price || '')}</td>` : ''}
+              <td class="num left" id="left-${t.id}"></td>
+              <td class="num" id="sold-${t.id}"></td>
             </tr>
-            <tr class="log" id="log-${t.ticketId}" hidden><td colspan="5"></td></tr>`).join('')}
+            <tr class="log" id="log-${t.id}" hidden><td colspan="${cols}"></td></tr>`).join('')}
           </tbody>
-        </table></div>`).join('');
+        </table></div>`;
+      }).join('');
       document.querySelectorAll('tr.tier').forEach(row => row.addEventListener('click', () => toggleLog(row.dataset.id)));
       built = true;
     }
 
     function update(products) {
       for (const t of products.flatMap(p => p.tiers)) {
-        const left = document.getElementById('left-' + t.ticketId);
+        const left = document.getElementById('left-' + t.id);
         if (!left) { built = false; return; }
         left.textContent = t.soldOut || t.left === 0 ? '售罄' : fmt(t.left);
         left.className = 'num left' + (t.soldOut || t.left === 0 ? ' soldout' : '');
-        const sold = document.getElementById('sold-' + t.ticketId);
+        const sold = document.getElementById('sold-' + t.id);
         if (t.soldSinceStart === null) sold.innerHTML = '<span class="muted">—</span>';
         else sold.innerHTML = t.soldSinceStart > 0 ? '<span class="up">' + fmt(t.soldSinceStart) + '</span>'
           : t.soldSinceStart < 0 ? '<span class="down">' + fmt(t.soldSinceStart) + '</span>' : '<span class="muted">0</span>';
-        if (prevLeft[t.ticketId] !== undefined && prevLeft[t.ticketId] !== t.left) {
-          const row = document.getElementById('tier-' + t.ticketId);
+        if (prevLeft[t.id] !== undefined && prevLeft[t.id] !== t.left) {
+          const row = document.getElementById('tier-' + t.id);
           row.classList.remove('changed'); void row.offsetWidth; row.classList.add('changed');
         }
-        prevLeft[t.ticketId] = t.left;
+        prevLeft[t.id] = t.left;
       }
     }
 
     async function loadLog(id) {
       const cell = document.querySelector('#log-' + id + ' td');
-      const entries = await fetch('/api/mao-history?ticketId=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
+      const entries = await fetch('/api/history?src=' + SRC + '&id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
       cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
@@ -148,7 +178,7 @@
       const btn = document.getElementById('refresh-btn');
       btn.disabled = true;
       try {
-        const data = await fetch('/api/mao', { cache: 'no-store' }).then(r => r.json());
+        const data = await fetch('/api/stock?src=' + SRC, { cache: 'no-store' }).then(r => r.json());
         if (data.error) throw new Error(data.error);
         if (!built) build(data.products);
         update(data.products);
