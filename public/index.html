@@ -8,8 +8,6 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #111; min-height: 100vh; padding: 32px 24px; }
     a { color: inherit; text-decoration: none; }
-    .nav { font-size: 13px; color: #888; display: inline-block; margin-bottom: 20px; }
-    .nav:hover { color: #333; }
     h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
     .subtitle { font-size: 13px; color: #888; margin-bottom: 20px; }
     .warning { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #92400e; margin-bottom: 20px; line-height: 1.5; }
@@ -46,11 +44,10 @@
   </style>
 </head>
 <body>
-  <a class="nav" id="nav"></a>
-  <h1 id="title"></h1>
-  <p class="subtitle" id="subtitle"></p>
+  <h1>YUHZ 1st EP [B] · 1:1 活动库存</h1>
+  <p class="subtitle">my1pick #544 · #543 · #542 · 每 15 秒记录一次，截止前最后 1 小时每 5 秒（韩国时间）</p>
 
-  <div class="warning" id="warning"></div>
+  <div class="warning">每个成员选项初始库存为 999，“已售” = 999 − 当前库存。负数变动代表补货（例如未付款订单释放）。点击任一行可查看变动记录。</div>
 
   <div class="status-bar">
     <div class="dot" id="dot"></div>
@@ -62,32 +59,13 @@
   <p class="subtitle" id="hint" style="margin-top:16px"></p>
 
   <script>
-    // One page, two shops: / is my1pick, /hk is the (finished) maonft Hong Kong events
-    const PAGES = {
-      pick: {
-        title: 'YUHZ 1st EP [B] · 1:1 活动库存',
-        subtitle: 'my1pick #544 · #543 · #542 · 每分钟记录一次',
-        warning: '每个成员选项初始库存为 999，“已售” = 999 − 当前库存。负数变动代表补货（例如未付款订单释放）。点击任一行可查看变动记录。',
-        soldHeader: '已售',
-        nav: ['/hk', '香港活动库存（已结束）→'],
-      },
-      mao: {
-        title: 'YUHZ 香港活动 · 门票库存',
-        subtitle: 'maonft #359 · #358 · #357 · #353 · #360 · #362 · #352 · 销售已于 2026-12-06 结束',
-        warning: '商店只显示剩余库存，不显示初始库存。“追踪后售出”从首次记录的数字起计算；负数代表补货（例如未付款订单释放）。销售结束后商店不再提供各票种库存。',
-        soldHeader: '追踪后售出',
-        nav: ['/', '← my1pick 1:1 活动库存'],
-      },
-    };
-    const SRC = location.pathname.replace(/\/+$/, '') === '/hk' ? 'mao' : 'pick';
-    const PAGE = PAGES[SRC];
-    document.getElementById('title').textContent = PAGE.title;
-    document.getElementById('subtitle').textContent = PAGE.subtitle;
-    document.getElementById('warning').textContent = PAGE.warning;
-    document.getElementById('nav').href = PAGE.nav[0];
-    document.getElementById('nav').textContent = PAGE.nav[1];
-
-    const INTERVAL = 60 * 1000;
+    // Refresh every 15s, and every 5s in the last hour before sales close (my1pick times are KST)
+    const FAST_WINDOW = 60 * 60 * 1000;
+    let saleEnd = null;   // ms timestamp of the earliest sale end, from the API
+    function refreshDelay() {
+      const now = Date.now();
+      return saleEnd && now >= saleEnd - FAST_WINDOW && now < saleEnd + 10 * 60 * 1000 ? 5000 : 15000;
+    }
     const prevLeft = {};
     const openLogs = new Set();
     let built = false;
@@ -116,7 +94,7 @@
         <h2>${esc(p.name)}</h2>
         <p class="product-meta">${esc(p.meta)}</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}<th class="num">剩余</th><th class="num">${PAGE.soldHeader}</th></tr></thead>
+          <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}<th class="num">剩余</th><th class="num">已售</th></tr></thead>
           <tbody>${sortTiers(p.tiers).map(t => `
             <tr class="tier" id="tier-${t.id}" data-id="${t.id}">
               <td class="name">${esc(t.name)}</td>
@@ -153,7 +131,7 @@
 
     async function loadLog(id) {
       const cell = document.querySelector('#log-' + id + ' td');
-      const entries = await fetch('/api/history?src=' + SRC + '&id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
+      const entries = await fetch('/api/history?id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
       cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
@@ -178,21 +156,29 @@
       const btn = document.getElementById('refresh-btn');
       btn.disabled = true;
       try {
-        const data = await fetch('/api/stock?src=' + SRC, { cache: 'no-store' }).then(r => r.json());
+        const data = await fetch('/api/stock', { cache: 'no-store' }).then(r => r.json());
         if (data.error) throw new Error(data.error);
+        const ends = data.products.map(p => Date.parse(p.saleEnd + '+09:00')).filter(n => !isNaN(n));
+        saleEnd = ends.length ? Math.min(...ends) : null;
         if (!built) build(data.products);
         update(data.products);
         if (!built) { build(data.products); update(data.products); }
         openLogs.forEach(loadLog);
         document.getElementById('hint').textContent = data.redisError ? '无法记录历史：' + data.redisError : '';
-        setStatus(true, '更新于 ' + data.ts + ' KST · 1 分钟后刷新');
+        setStatus(true, '更新于 ' + data.ts + ' KST · ' + refreshDelay() / 1000 + ' 秒后刷新');
       } catch (e) { setStatus(false, '错误：' + e.message); }
       btn.disabled = false;
     }
 
-    document.getElementById('refresh-btn').addEventListener('click', refresh);
-    refresh();
-    setInterval(refresh, INTERVAL);
+    let timer;
+    async function loop() {
+      clearTimeout(timer);
+      await refresh();
+      clearTimeout(timer);   // a click during the refresh may have queued one already
+      timer = setTimeout(loop, refreshDelay());
+    }
+    document.getElementById('refresh-btn').addEventListener('click', loop);
+    loop();
   </script>
 </body>
 </html>

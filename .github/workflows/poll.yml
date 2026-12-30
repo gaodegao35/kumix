@@ -1,5 +1,4 @@
-name: Poll my1pick every minute
-
+name: Poll my1pick every 15s (5s in the last hour)
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -19,14 +18,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Hit /api/stock?src=pick every minute
+      - name: Hit /api/stock every 15s, every 5s in the last hour
         run: |
-          # my1pick #542–544 sales close 2027-01-01 23:59 KST; stop polling 10 min later (= 2027-01-01 15:09 UTC)
+          # my1pick times are KST. Sales close 2027-01-01 23:59 KST (= 14:59 UTC):
+          # poll every 5s from 23:00 KST (= 14:00 UTC), stop 10 min after close (= 15:09 UTC).
+          fast_from=$(date -u -d '2027-01-01 14:00:00' +%s)
           event_end=$(date -u -d '2027-01-01 15:09:00' +%s)
           if [ "$(date -u +%s)" -ge "$event_end" ]; then echo "Sales closed, nothing to poll."; exit 0; fi
           end=$((SECONDS + 350*60))
           while [ $SECONDS -lt $end ] && [ "$(date -u +%s)" -lt "$event_end" ]; do
-            curl -s --max-time 30 "https://kumix.vercel.app/api/stock?src=pick" | head -c 300 || true
+            curl -s --max-time 10 "https://kumix.vercel.app/api/stock" | head -c 200 || true
             echo ""
-            sleep 60
+            if [ "$(date -u +%s)" -ge "$fast_from" ]; then sleep 5; else sleep 15; fi
           done
