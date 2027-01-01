@@ -18,6 +18,9 @@
     .refresh-btn { font: inherit; font-size: 12px; font-weight: 600; color: #333; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 4px 10px; cursor: pointer; margin-left: auto; }
     .refresh-btn:hover { border-color: #aaa; }
     .refresh-btn:disabled { opacity: 0.5; cursor: default; }
+    .toggle-btn { font: inherit; font-size: 12px; font-weight: 600; color: #333; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+    .toggle-btn:hover { border-color: #aaa; }
+    .toggle-btn.on { background: #111; color: #fff; border-color: #111; }
     h2 { font-size: 15px; font-weight: 700; margin: 28px 0 4px; }
     .product-meta { font-size: 12px; color: #888; margin-bottom: 10px; }
     .table-wrap { overflow-x: auto; border: 1px solid #e0e0e0; border-radius: 10px; background: #fff; }
@@ -47,12 +50,14 @@
   <h1>YUHZ 1st EP [B] · 1:1 活动库存</h1>
   <p class="subtitle">my1pick #544 · #543 · #542 · 每 15 秒记录一次，截止前最后 1 小时每 5 秒（韩国时间）</p>
 
-  <div class="warning">每个成员选项初始库存为 999，“已售” = 999 − 当前库存。负数变动代表补货（例如未付款订单释放）。点击任一行可查看变动记录。</div>
+  <div class="warning">每个成员选项初始库存为 999，“已售” = 999 − 当前库存。红色 +x 代表库存退回（例如未付款订单释放）。点击任一行可查看变动记录。</div>
 
   <div class="status-bar">
     <div class="dot" id="dot"></div>
     <span id="status-text">连接中…</span>
     <button class="refresh-btn" id="refresh-btn" type="button">立即刷新</button>
+    <button class="toggle-btn" id="hide-returns-btn" type="button" aria-pressed="false">隐藏退回库存</button>
+    <button class="toggle-btn" id="sort-btn" type="button" aria-pressed="false">按已售排序（高→低）</button>
   </div>
 
   <div id="products"></div>
@@ -69,6 +74,9 @@
     const prevLeft = {};
     const openLogs = new Set();
     let built = false;
+    let hideReturns = localStorage.getItem('hideReturns') === '1';
+    let sortBySold = localStorage.getItem('sortBySold') === '1';
+    const soldNow = {};   // option id -> sold since start, for sorting
     const fmt = n => n.toLocaleString();
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -95,8 +103,8 @@
         <p class="product-meta">${esc(p.meta)}</p>
         <div class="table-wrap"><table>
           <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}<th class="num">剩余</th><th class="num">已售</th></tr></thead>
-          <tbody>${sortTiers(p.tiers).map(t => `
-            <tr class="tier" id="tier-${t.id}" data-id="${t.id}">
+          <tbody>${sortTiers(p.tiers).map((t, i) => `
+            <tr class="tier" id="tier-${t.id}" data-id="${t.id}" data-order="${i}">
               <td class="name">${esc(t.name)}</td>
               ${hasShow ? `<td class="show">${esc((t.show || '').slice(5))}</td>` : ''}
               ${hasPrice ? `<td class="num">${esc(t.price || '')}</td>` : ''}
@@ -126,7 +134,27 @@
           row.classList.remove('changed'); void row.offsetWidth; row.classList.add('changed');
         }
         prevLeft[t.id] = t.left;
+        soldNow[t.id] = t.soldSinceStart ?? 0;
       }
+      applySort();
+    }
+
+    // Reorder each table: by sold (high to low) when the sort is on, else the shop's order.
+    // Each option's change-log row moves with it.
+    function applySort() {
+      document.querySelectorAll('#products tbody').forEach(tbody => {
+        const rows = [...tbody.querySelectorAll('tr.tier')];
+        rows.sort((a, b) => sortBySold
+          ? (soldNow[b.dataset.id] ?? 0) - (soldNow[a.dataset.id] ?? 0) || a.dataset.order - b.dataset.order
+          : a.dataset.order - b.dataset.order);
+        rows.forEach(r => tbody.append(r, document.getElementById('log-' + r.dataset.id)));
+      });
+    }
+
+    function setToggle(id, on) {
+      const btn = document.getElementById(id);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on);
     }
 
     async function loadLog(id) {
@@ -134,12 +162,16 @@
       const entries = await fetch('/api/history?id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
-      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
-        entries.map((e, i) => {
+      const shown = entries.map((e, i) => ({ ...e, n: entries.length - i })).filter(e => !(hideReturns && e.sold < 0));
+      const hidden = entries.length - shown.length;
+      const note = hidden ? '<p class="muted" style="margin-bottom:6px">已隐藏 ' + hidden + ' 条退回记录</p>' : '';
+      if (!shown.length) { cell.innerHTML = note || '<span class="muted">暂无变动记录。</span>'; return; }
+      cell.innerHTML = note + '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
+        shown.map(e => {
           const s = e.sold === null ? '<span class="muted">开始</span>'
             : e.sold > 0 ? '<span class="up">+' + fmt(e.sold) + '</span>'
-            : '<span class="down">' + fmt(e.sold) + '（补货）</span>';
-          return '<tr><td class="muted">' + (entries.length - i) + '</td><td>' + esc(e.ts) + '</td><td class="num">' + fmt(e.left) + '</td><td class="num">' + s + '</td></tr>';
+            : '<span class="down">+' + fmt(-e.sold) + '</span>';
+          return '<tr><td class="muted">' + e.n + '</td><td>' + esc(e.ts) + '</td><td class="num">' + fmt(e.left) + '</td><td class="num">' + s + '</td></tr>';
         }).join('') + '</tbody></table>';
     }
 
@@ -178,6 +210,20 @@
       timer = setTimeout(loop, refreshDelay());
     }
     document.getElementById('refresh-btn').addEventListener('click', loop);
+    setToggle('hide-returns-btn', hideReturns);
+    setToggle('sort-btn', sortBySold);
+    document.getElementById('hide-returns-btn').addEventListener('click', () => {
+      hideReturns = !hideReturns;
+      localStorage.setItem('hideReturns', hideReturns ? '1' : '0');
+      setToggle('hide-returns-btn', hideReturns);
+      openLogs.forEach(loadLog);
+    });
+    document.getElementById('sort-btn').addEventListener('click', () => {
+      sortBySold = !sortBySold;
+      localStorage.setItem('sortBySold', sortBySold ? '1' : '0');
+      setToggle('sort-btn', sortBySold);
+      applySort();
+    });
     loop();
   </script>
 </body>
