@@ -162,7 +162,18 @@
       const entries = await fetch('/api/history?id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
-      const shown = entries.map((e, i) => ({ ...e, n: entries.length - i })).filter(e => !(hideReturns && e.sold < 0));
+      const rows = entries.map((e, i) => ({ ...e, n: entries.length - i }));
+      if (hideReturns) {
+        // A return of x means an earlier sale of x didn't go through: hide the return and
+        // the latest earlier sale of the same size. Entries are newest first.
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (!(rows[i].sold < 0)) continue;
+          rows[i].hide = true;
+          const sale = rows.slice(i + 1).find(r => !r.hide && r.sold === -rows[i].sold);
+          if (sale) sale.hide = true;
+        }
+      }
+      const shown = rows.filter(e => !e.hide);
       if (!shown.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
       cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
         shown.map(e => {
