@@ -163,10 +163,8 @@
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
       const shown = entries.map((e, i) => ({ ...e, n: entries.length - i })).filter(e => !(hideReturns && e.sold < 0));
-      const hidden = entries.length - shown.length;
-      const note = hidden ? '<p class="muted" style="margin-bottom:6px">已隐藏 ' + hidden + ' 条退回记录</p>' : '';
-      if (!shown.length) { cell.innerHTML = note || '<span class="muted">暂无变动记录。</span>'; return; }
-      cell.innerHTML = note + '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
+      if (!shown.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
+      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
         shown.map(e => {
           const s = e.sold === null ? '<span class="muted">开始</span>'
             : e.sold > 0 ? '<span class="up">+' + fmt(e.sold) + '</span>'
