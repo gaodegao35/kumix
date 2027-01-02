@@ -15,6 +15,9 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; }
     .dot.active { background: #16a34a; }
     .dot.error  { background: #dc2626; }
+    .nav { font-size: 12px; margin-bottom: 14px; color: #888; }
+    .nav a { text-decoration: underline; }
+    .nav b { color: #111; }
     .refresh-btn { font: inherit; font-size: 12px; font-weight: 600; color: #333; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 4px 10px; cursor: pointer; margin-left: auto; }
     .refresh-btn:hover { border-color: #aaa; }
     .refresh-btn:disabled { opacity: 0.5; cursor: default; }
@@ -47,10 +50,11 @@
   </style>
 </head>
 <body>
-  <h1>YUHZ 1st EP [B] · 1:1 活动库存</h1>
-  <p class="subtitle">my1pick #544 · #543 · #542 · 每 15 秒记录一次，截止前最后 1 小时每 5 秒（韩国时间）</p>
+  <p class="nav" id="nav"></p>
+  <h1 id="title"></h1>
+  <p class="subtitle" id="subtitle"></p>
 
-  <div class="warning">每个成员选项初始库存为 999，“已售” = 999 − 当前库存。红色 +x 代表库存退回（例如未付款订单释放）。点击任一行可查看变动记录。</div>
+  <div class="warning" id="warning"></div>
 
   <div class="status-bar">
     <div class="dot" id="dot"></div>
@@ -64,13 +68,36 @@
   <p class="subtitle" id="hint" style="margin-top:16px"></p>
 
   <script>
-    // Refresh every 15s, and every 5s in the last hour before sales close (my1pick times are KST)
-    const FAST_WINDOW = 60 * 60 * 1000;
-    let saleEnd = null;   // ms timestamp of the earliest sale end, from the API
-    function refreshDelay() {
-      const now = Date.now();
-      return saleEnd && now >= saleEnd - FAST_WINDOW && now < saleEnd + 10 * 60 * 1000 ? 5000 : 15000;
-    }
+    // One page for every shop: /my1pick shows my1pick, everything else shows Beatroad
+    const SITES = {
+      beatroad: {
+        label: 'Beatroad · NouerA',
+        title: 'NouerA 迷你专辑 [TOAST] · Beatroad 活动销量',
+        subtitle: 'Beatroad #12235 · #12234 · #12233 · 每 5 分钟记录一次（韩国时间）',
+        warning: '这些商品不计库存：Cafe24 的库存数从 0 开始，每卖出 1 件减 1，所以“已售” = −库存数。红色 +x 代表退回（取消或未付款）。点击任一行可查看变动记录。',
+        showLeft: false,
+      },
+      my1pick: {
+        label: 'my1pick · YUHZ',
+        title: 'YUHZ 1st EP [B] · 1:1 活动库存',
+        subtitle: 'my1pick #544 · #543 · #542 · 销售已于 2027-01-01 23:59（韩国时间）结束',
+        warning: '每个成员选项初始库存为 999，“已售” = 999 − 当前库存。红色 +x 代表库存退回（例如未付款订单释放）。点击任一行可查看变动记录。',
+        showLeft: true,
+      },
+    };
+    const SRC = location.pathname.replace(/\/+$/, '') === '/my1pick' ? 'my1pick' : 'beatroad';
+    const SITE = SITES[SRC];
+    document.title = SITE.title;
+    document.getElementById('title').textContent = SITE.title;
+    document.getElementById('subtitle').textContent = SITE.subtitle;
+    document.getElementById('warning').textContent = SITE.warning;
+    document.getElementById('nav').innerHTML = Object.entries(SITES).map(([k, s]) =>
+      k === SRC ? '<b>' + s.label + '</b>' : '<a href="' + (k === 'beatroad' ? '/' : '/' + k) + '">' + s.label + '</a>').join(' · ');
+    const tierBase = {};
+
+    // The page re-reads every minute; Beatroad data itself is only fetched every 5 min by the poller
+    let saleEnd = null;   // ms timestamp of the earliest sale end, from the API (KST)
+    function refreshDelay() { return 60000; }
     const prevLeft = {};
     const openLogs = new Set();
     let built = false;
@@ -96,19 +123,19 @@
       document.getElementById('products').innerHTML = products.map(p => {
         // Show / price columns only where the shop gives them per tier
         const hasShow = p.tiers.some(t => t.show), hasPrice = p.tiers.some(t => t.price);
-        const cols = 3 + hasShow + hasPrice;
+        const cols = 2 + SITE.showLeft + hasShow + hasPrice;
         if (!p.tiers.length) return `<h2>${esc(p.name)}</h2><p class="product-meta">${esc(p.meta)} · 销售已结束，商店不再提供库存</p>`;
         return `
         <h2>${esc(p.name)}</h2>
         <p class="product-meta">${esc(p.meta)}</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}<th class="num">剩余</th><th class="num">已售</th></tr></thead>
+          <thead><tr><th>票种</th>${hasShow ? '<th>场次</th>' : ''}${hasPrice ? '<th class="num">价格</th>' : ''}${SITE.showLeft ? '<th class="num">剩余</th>' : ''}<th class="num">已售</th></tr></thead>
           <tbody>${sortTiers(p.tiers).map((t, i) => `
             <tr class="tier" id="tier-${t.id}" data-id="${t.id}" data-order="${i}">
               <td class="name">${esc(t.name)}</td>
               ${hasShow ? `<td class="show">${esc((t.show || '').slice(5))}</td>` : ''}
               ${hasPrice ? `<td class="num">${esc(t.price || '')}</td>` : ''}
-              <td class="num left" id="left-${t.id}"></td>
+              ${SITE.showLeft ? `<td class="num left" id="left-${t.id}"></td>` : ''}
               <td class="num" id="sold-${t.id}"></td>
             </tr>
             <tr class="log" id="log-${t.id}" hidden><td colspan="${cols}"></td></tr>`).join('')}
@@ -121,11 +148,14 @@
 
     function update(products) {
       for (const t of products.flatMap(p => p.tiers)) {
-        const left = document.getElementById('left-' + t.id);
-        if (!left) { built = false; return; }
-        left.textContent = t.soldOut || t.left === 0 ? '售罄' : fmt(t.left);
-        left.className = 'num left' + (t.soldOut || t.left === 0 ? ' soldout' : '');
         const sold = document.getElementById('sold-' + t.id);
+        if (!sold) { built = false; return; }
+        tierBase[t.id] = t.firstLeft;
+        if (SITE.showLeft) {
+          const left = document.getElementById('left-' + t.id);
+          left.textContent = t.soldOut || t.left === 0 ? '售罄' : fmt(t.left);
+          left.className = 'num left' + (t.soldOut || t.left === 0 ? ' soldout' : '');
+        }
         if (t.soldSinceStart === null) sold.innerHTML = '<span class="muted">—</span>';
         else sold.innerHTML = t.soldSinceStart > 0 ? '<span class="up">' + fmt(t.soldSinceStart) + '</span>'
           : t.soldSinceStart < 0 ? '<span class="down">' + fmt(t.soldSinceStart) + '</span>' : '<span class="muted">0</span>';
@@ -159,7 +189,7 @@
 
     async function loadLog(id) {
       const cell = document.querySelector('#log-' + id + ' td');
-      const entries = await fetch('/api/history?id=' + id, { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
+      const entries = await fetch('/api/history?src=' + SRC + '&id=' + encodeURIComponent(id), { cache: 'no-store' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (!Array.isArray(entries)) { cell.innerHTML = '<span class="muted">记录无法加载：' + esc(entries.error || '未知错误') + '</span>'; return; }
       if (!entries.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
       const rows = entries.map((e, i) => ({ ...e, n: entries.length - i }));
@@ -175,12 +205,12 @@
       }
       const shown = rows.filter(e => !e.hide);
       if (!shown.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
-      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">剩余</th><th class="num">售出</th></tr></thead><tbody>' +
+      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">' + (SITE.showLeft ? '剩余' : '累计已售') + '</th><th class="num">售出</th></tr></thead><tbody>' +
         shown.map(e => {
           const s = e.sold === null ? '<span class="muted">开始</span>'
             : e.sold > 0 ? '<span class="up">+' + fmt(e.sold) + '</span>'
             : '<span class="down">+' + fmt(-e.sold) + '</span>';
-          return '<tr><td class="muted">' + e.n + '</td><td>' + esc(e.ts) + '</td><td class="num">' + fmt(e.left) + '</td><td class="num">' + s + '</td></tr>';
+          return '<tr><td class="muted">' + e.n + '</td><td>' + esc(e.ts) + '</td><td class="num">' + fmt(SITE.showLeft || tierBase[id] == null ? e.left : tierBase[id] - e.left) + '</td><td class="num">' + s + '</td></tr>';
         }).join('') + '</tbody></table>';
     }
 
@@ -197,7 +227,7 @@
       const btn = document.getElementById('refresh-btn');
       btn.disabled = true;
       try {
-        const data = await fetch('/api/stock', { cache: 'no-store' }).then(r => r.json());
+        const data = await fetch('/api/stock?src=' + SRC, { cache: 'no-store' }).then(r => r.json());
         if (data.error) throw new Error(data.error);
         const ends = data.products.map(p => Date.parse(p.saleEnd + '+09:00')).filter(n => !isNaN(n));
         saleEnd = ends.length ? Math.min(...ends) : null;

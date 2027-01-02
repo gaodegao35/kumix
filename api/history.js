@@ -1,12 +1,13 @@
-// Change log for one my1pick option: /api/history?id=1113
+// Change log for one option: /api/history?src=beatroad&id=P0000SCP000A  (src defaults to beatroad)
 const { config, redis } = require('../lib/redis');
 const { MAX_ENTRIES } = require('../lib/stocklog');
-const { KEYS } = require('../lib/pick');
+const { SOURCES, pick } = require('../lib/sources');
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  const { KEYS } = SOURCES[pick(req.query.src)];
   const id = String(req.query.id || '');
-  if (!/^\d+$/.test(id)) { res.status(400).json({ error: 'numeric id required' }); return; }
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { res.status(400).json({ error: 'option id required' }); return; }
   const cfg = config();
   if (!cfg) { res.status(500).json({ error: 'Redis not configured' }); return; }
   try {
