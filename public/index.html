@@ -74,7 +74,7 @@
         label: 'Beatroad · NouerA',
         title: 'NouerA 迷你专辑 [TOAST] · Beatroad 活动销量',
         subtitle: 'Beatroad #12235 · #12234 · #12233 · 每 5 分钟记录一次（韩国时间）',
-        warning: '这些商品不计库存：Cafe24 的库存数从 0 开始，每卖出 1 件减 1，所以“已售” = −库存数。红色 +x 代表退回（取消或未付款）。点击任一行可查看变动记录。',
+        warning: '“已售”只统计 2027-01-02 18:57（韩国时间）开始追踪之后的新增销量，不含之前的总数。红色 +x 代表退回（取消或未付款）。点击任一行可查看变动记录。',
         showLeft: false,
       },
       my1pick: {
@@ -205,7 +205,7 @@
       }
       const shown = rows.filter(e => !e.hide);
       if (!shown.length) { cell.innerHTML = '<span class="muted">暂无变动记录。</span>'; return; }
-      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">' + (SITE.showLeft ? '剩余' : '累计已售') + '</th><th class="num">售出</th></tr></thead><tbody>' +
+      cell.innerHTML = '<table class="log-table"><thead><tr><th>#</th><th>时间 (KST)</th><th class="num">' + (SITE.showLeft ? '剩余' : '追踪后已售') + '</th><th class="num">售出</th></tr></thead><tbody>' +
         shown.map(e => {
           const s = e.sold === null ? '<span class="muted">开始</span>'
             : e.sold > 0 ? '<span class="up">+' + fmt(e.sold) + '</span>'
